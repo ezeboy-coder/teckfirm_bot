@@ -6,6 +6,7 @@ export { findHotspotVoucherByCode, findHotspotVouchersByCodes, findLiveHotspotVo
 export {
   getCurrentUser,
   getConnectedClients,
+  listSiteDevices,
   listVoucherGroups,
   getVoucherGroup,
   listHotspotVouchers,

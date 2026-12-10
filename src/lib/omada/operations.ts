@@ -14,6 +14,14 @@ export function getConnectedClients(): Promise<unknown> {
   return omadaRequest("GET", "/clients?currentPage=1&currentPageSize=50");
 }
 
+/** GET /sites/{siteId}/devices — confirmed Web API v2 list with paging. */
+export function listSiteDevices(siteId: string, page = 1, pageSize = 50): Promise<unknown> {
+  return omadaRequest(
+    "GET",
+    `/sites/${siteSegment(siteId)}/devices?currentPage=${page}&currentPageSize=${pageSize}`,
+  );
+}
+
 /**
  * Hotspot voucher groups on the OC200 web API
  * (`/hotspot/sites/{siteId}/voucherGroups`).
