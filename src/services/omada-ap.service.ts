@@ -5,16 +5,21 @@ import { countAccessPoints, extractDeviceRows } from "@/lib/omada/devices";
 import { OmadaError } from "@/lib/omada/errors";
 import { listSiteDevices } from "@/lib/omada/operations";
 import { getSites } from "@/lib/omada/sites";
-import { listAdminLocations } from "@/repositories/location.repository";
+import { listLocationOmadaControllers } from "@/repositories/location.repository";
 
 const DEVICE_PAGE_SIZE = 50;
 const MAX_DEVICE_PAGES = 10;
+const CACHE_TTL_MS = 45_000;
 
 export type AdminAccessPointCounts = {
   total: number;
   connected: number;
   available: boolean;
 };
+
+const empty: AdminAccessPointCounts = { total: 0, connected: 0, available: false };
+
+let cached: { at: number; value: AdminAccessPointCounts } | null = null;
 
 async function listAllSiteDevices(siteId: string): Promise<Record<string, unknown>[]> {
   const rows: Record<string, unknown>[] = [];
@@ -27,22 +32,31 @@ async function listAllSiteDevices(siteId: string): Promise<Record<string, unknow
   return rows;
 }
 
-export async function getAdminAccessPointCounts(): Promise<AdminAccessPointCounts> {
-  const empty = { total: 0, connected: 0, available: false };
+async function resolveSiteIds(storedSiteId: string | null): Promise<string[]> {
+  const stored = storedSiteId?.trim();
+  if (stored) {
+    return [stored];
+  }
+  const sites = await getSites();
+  return [...new Set(sites.map((site) => site.id).filter(Boolean))];
+}
+
+async function loadAccessPointCounts(): Promise<AdminAccessPointCounts> {
   if (!isOmadaCloudConfigured()) {
     return empty;
   }
 
-  const locations = await listAdminLocations();
+  const locations = await listLocationOmadaControllers();
   const controllers = new Map<string, { omadaDeviceId: string; omadaId: string; omadaSiteId: string | null }>();
   for (const location of locations) {
     const omadaDeviceId = location.omadaDeviceId?.trim() ?? "";
     const omadaId = location.omadaId?.trim() ?? "";
     if (!omadaDeviceId || !omadaId) continue;
+    const existing = controllers.get(`${omadaDeviceId}:${omadaId}`);
     controllers.set(`${omadaDeviceId}:${omadaId}`, {
       omadaDeviceId,
       omadaId,
-      omadaSiteId: location.omadaSiteId,
+      omadaSiteId: existing?.omadaSiteId ?? location.omadaSiteId,
     });
   }
 
@@ -56,26 +70,18 @@ export async function getAdminAccessPointCounts(): Promise<AdminAccessPointCount
 
   for (const controller of controllers.values()) {
     try {
-      const counts = await withOmadaController(
-        locationOmadaController(controller),
-        async () => {
-          const sites = await getSites();
-          const siteIds = [...new Set(sites.map((site) => site.id).filter(Boolean))];
-          const stored = controller.omadaSiteId?.trim();
-          if (stored && !siteIds.includes(stored)) {
-            siteIds.push(stored);
-          }
-          if (siteIds.length === 0) {
-            return { total: 0, connected: 0 };
-          }
+      const counts = await withOmadaController(locationOmadaController(controller), async () => {
+        const siteIds = await resolveSiteIds(controller.omadaSiteId);
+        if (siteIds.length === 0) {
+          return { total: 0, connected: 0 };
+        }
 
-          const rows: Record<string, unknown>[] = [];
-          for (const siteId of siteIds) {
-            rows.push(...(await listAllSiteDevices(siteId)));
-          }
-          return countAccessPoints(rows);
-        },
-      );
+        const rows: Record<string, unknown>[] = [];
+        for (const siteId of siteIds) {
+          rows.push(...(await listAllSiteDevices(siteId)));
+        }
+        return countAccessPoints(rows);
+      });
       total += counts.total;
       connected += counts.connected;
       available = true;
@@ -88,4 +94,16 @@ export async function getAdminAccessPointCounts(): Promise<AdminAccessPointCount
   }
 
   return { total, connected, available };
+}
+
+export async function getAdminAccessPointCounts(): Promise<AdminAccessPointCounts> {
+  if (cached && Date.now() - cached.at < CACHE_TTL_MS) {
+    return cached.value;
+  }
+
+  const value = await loadAccessPointCounts();
+  if (value.available) {
+    cached = { at: Date.now(), value };
+  }
+  return value;
 }

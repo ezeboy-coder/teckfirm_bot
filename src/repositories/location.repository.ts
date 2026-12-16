@@ -30,6 +30,22 @@ export async function listAdminLocations() {
   });
 }
 
+export async function listLocationOmadaControllers() {
+  return prisma.location.findMany({
+    where: {
+      active: true,
+      omadaDeviceId: { not: null },
+      omadaId: { not: null },
+      NOT: { name: { contains: "DEMO", mode: "insensitive" } },
+    },
+    select: {
+      omadaDeviceId: true,
+      omadaId: true,
+      omadaSiteId: true,
+    },
+  });
+}
+
 export async function getLocationBySlug(slug: string) {
   return prisma.location.findUnique({
     where: { slug },

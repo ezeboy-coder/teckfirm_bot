@@ -1,8 +1,12 @@
+import { Suspense } from "react";
 import { prisma } from "@/lib/db/prisma";
 import { locationService } from "@/services/location.service";
-import { getAdminAccessPointCounts } from "@/services/omada-ap.service";
 import { planService } from "@/services/plan.service";
 import { getSupportPhone } from "@/services/site-setting.service";
+import {
+  AdminAccessPointsCard,
+  AdminAccessPointsFallback,
+} from "@/components/admin/admin-access-points-card";
 import { nigeriaDayRange, nigeriaMonthRange, nigeriaYesterdayRange } from "@/lib/time/nigeria";
 import { formatNgnFromKobo } from "@/lib/utils/money";
 import { AddLocationForm } from "@/components/admin/add-location-form";
@@ -36,7 +40,6 @@ export default async function AdminHomePage() {
     locations,
     plans,
     supportPhone,
-    accessPoints,
   ] = await Promise.all([
       prisma.voucher.count(),
       prisma.payment.aggregate({
@@ -58,7 +61,6 @@ export default async function AdminHomePage() {
       locationService.listAdminDashboard(),
       planService.listAdmin(),
       getSupportPhone(),
-      getAdminAccessPointCounts(),
     ]);
 
   const totalPriceKobo = revenue._sum.amountKobo ?? 0;
@@ -119,25 +121,9 @@ export default async function AdminHomePage() {
             {formatNgnFromKobo(totalPriceKobo)}
           </CardContent>
         </Card>
-        <Card className="min-w-0 sm:col-span-2 lg:col-span-2">
-          <CardHeader>
-            <CardTitle>Access points</CardTitle>
-          </CardHeader>
-          <CardContent className="grid min-w-0 grid-cols-2 gap-4">
-            <div className="min-w-0">
-              <p className="text-sm text-muted-foreground">Total APs</p>
-              <p className="text-3xl font-semibold tabular-nums tracking-tight">
-                {accessPoints.available ? accessPoints.total : "—"}
-              </p>
-            </div>
-            <div className="min-w-0 border-l pl-4">
-              <p className="text-sm text-muted-foreground">Currently connected</p>
-              <p className="text-3xl font-semibold tabular-nums tracking-tight">
-                {accessPoints.available ? accessPoints.connected : "—"}
-              </p>
-            </div>
-          </CardContent>
-        </Card>
+        <Suspense fallback={<AdminAccessPointsFallback />}>
+          <AdminAccessPointsCard />
+        </Suspense>
       </div>
 
       <Tabs defaultValue="catalog" className="gap-4">
